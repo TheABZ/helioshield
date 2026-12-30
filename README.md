@@ -30,7 +30,9 @@ python -m http.server 8000
 
 Open http://localhost:8000/ over HTTP. ES modules and JSON fetches require an HTTP origin. To replace the placeholder locally with a network snapshot run `python -B python/fetch_noaa.py` and reload. Node calls Python directly for parity checks at every replay step under both pressure corrections. No third-party packages are required.
 
-For new deployments, in **Settings → Pages → Build and deployment**, open **Source** and choose **GitHub Actions**. The Pages workflow publishes on main pushes, manual runs and scheduled updates (minutes 06 and 36 UTC, subject to GitHub scheduling delays or dropped runs). If the initial push predates activation, rerun its deploy job or wait for a successful refresh. Allow Actions to write repository contents for snapshot commits and deploy to github-pages. The workflow stages only the snapshot for Git and publishes only HTML, CSS, JS and data. Failed requests for required inputs leave the previous site intact.
+For new deployments, in **Settings → Pages → Build and deployment**, open **Source** and choose **GitHub Actions**. The Pages workflow publishes on main pushes, manual runs and scheduled updates (minutes 11 and 41 UTC, subject to GitHub scheduling delays or dropped runs). If the initial push predates activation, rerun its deploy job or wait for a successful refresh. Allow Actions to write repository contents for snapshot commits and deploy to github-pages. The workflow stages only the snapshot for Git and publishes only HTML, CSS, JS and data. Failed requests for required inputs leave the previous site intact.
+
+[NOAA half-hourly schedule](https://github.com/TheABZ/helioshield/actions/workflows/noaa_clock.yml) runs only from GitHub’s scheduler. It calls the same refresh, tests and public verification as a push. To audit timing, compare consecutive schedule events, their wind UTC summaries and the published snapshot. GitHub cron is best effort.
 
 ## Reading the workbench
 
