@@ -1,14 +1,50 @@
 name: NOAA half-hourly schedule
+run-name: NOAA clock · ${{ github.event_name }} · ${{ github.event.schedule || 'manual check' }}
 on:
   schedule:
-    - cron: '11 * * * *'
-    - cron: '41 * * * *'
+    # Three opportunities per half hour. Delayed events use the current UTC slot.
+    - cron: '3,13,23,33,43,53 * * * *'
+  workflow_dispatch:
 
-permissions:
-  contents: write
-  pages: write
-  id-token: write
+concurrency:
+  group: noaa-clock
+  cancel-in-progress: false
+
+permissions: {}
 
 jobs:
+  due:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    outputs:
+      refresh: ${{ steps.check.outputs.refresh }}
+    steps:
+      - id: check
+        name: Check the published snapshot for this UTC half hour
+        shell: bash
+        run: |
+          now=$(date -u +%s)
+          slot=$((now / 1800 * 1800))
+          url="https://theabz.github.io/helioshield/data/live_snapshot.json?clock=$GITHUB_RUN_ID"
+          refresh=true
+          if curl --fail --silent --show-error --location --max-time 15 "$url" -o snapshot.json &&
+            jq -e --argjson slot "$slot" --argjson now "$now" '
+              .source == "NOAA SWPC Snapshot" and .is_placeholder == false and
+              ((.synced_at_utc | sub("\\+00:00$"; "Z") | fromdateiso8601) as $sync |
+                $sync >= $slot and $sync <= $now + 60) and
+              (.rows[-1].t | type == "number" and . >= $now - 5400 and . <= $now + 300)
+            ' snapshot.json >/dev/null; then
+            refresh=false
+          fi
+          echo "refresh=$refresh" >> "$GITHUB_OUTPUT"
+          echo "UTC slot $(date -u -d "@$slot" -Iminutes), refresh required: $refresh" >> "$GITHUB_STEP_SUMMARY"
+
   refresh:
+    needs: due
+    if: needs.due.outputs.refresh == 'true'
+    permissions:
+      contents: write
+      pages: write
+      id-token: write
     uses: ./.github/workflows/update_space_weather.yml
