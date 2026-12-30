@@ -265,35 +265,21 @@ function render() {
 $("refresh").onclick = async () => {
   $("refresh").disabled = true;
   try {
-    const { field, index } = await poll();
-    const latest = live.rows.at(-1);
-    const useField =
-      field &&
-      !live.placeholder &&
-      field.t >= latest.t &&
-      field.t - latest.t <= 300;
-    if (useField) {
-      const row = {
-        ...latest,
-        ...field,
-        plasmaTime: latest.plasmaTime ?? latest.t,
-        obs: field.t === latest.t ? latest.obs : null,
-      };
-      if (field.t - row.plasmaTime <= 300) {
-        if (field.t === latest.t) live.rows.pop();
-        live.rows.push(row);
-        polled = true;
-      }
+    const { snapshot, index } = await poll();
+    const updated = snapshot && !snapshot.placeholder &&
+      snapshot.rows.at(-1).t > live.rows.at(-1).t;
+    if (updated) {
+      if (live.kp && live.kp.t > (snapshot.kp?.t ?? 0)) snapshot.kp = live.kp;
+      live = snapshot;
+      polled = false;
     }
-    if (index && index.t >= (live.kp?.t ?? 0)) {
+    const received = index && index.t >= (live.kp?.t ?? 0);
+    if (received) {
       live.kp = index;
       polled = true;
     }
-    message =
-      (index ? "Kp received. " : "Kp unavailable. ") +
-      (field && live.rows.at(-1).plasmaTime && field.t === live.rows.at(-1).t
-        ? "IMF received · plasma from " + stamp(live.rows.at(-1).plasmaTime)
-        : "Retained wind inputs. Poll requires plasma within 5 minutes.");
+    message = (received ? "Kp received. " : "No newer Kp. ") +
+      (updated ? "Wind snapshot updated." : "No newer wind snapshot. Retained current inputs.");
   } catch {
     message = "Poll failed. Retaining previous inputs.";
   } finally {

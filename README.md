@@ -20,7 +20,7 @@ In **Settings → Pages → Build and deployment**, open **Source** and choose *
 
 ## Reading the workbench
 
-- **Live Monitor** starts from a checked-in file. The original placeholder is a single quiet example. Check the wind and Kp timestamps independently. Wind older than 90 minutes at render time is marked stale. Refresh Live requests only magnetic field and Kp, with an eight-second timeout. IMF updates use plasma within five minutes. A blocked request retains existing data. After the app loads, sandbox and replay run locally without NOAA access. An unavailable snapshot selects replay, then sandbox if both files are unavailable. A cold offline visit requires locally served files.
+- **Live Monitor** starts from a checked-in file. Actions retains up to one day of active RTSW samples. Check the wind and Kp timestamps independently. Wind older than 90 minutes at render time is marked stale. Refresh Live checks the same-origin snapshot for newer matched wind data and polls NOAA directly for Kp with an eight-second timeout. A blocked request retains existing data. After the app loads, sandbox and replay run locally without NOAA access. An unavailable snapshot selects replay, then sandbox if both files are unavailable. A cold offline visit requires locally served files.
 - **What-If Sandbox** applies constant inputs for six hours starting at Dst* = 0. Change the target distance to solve for pressure at the selected Bz. Preset Kp values illustrate scenarios and clear on slider changes. No Kp prediction is inferred from the wind.
 - **Gannon 2024 Replay** — Parametric benchmark profile anchored to published May 10–11, 2024 Gannon storm peaks, NOT raw archived DSCOVR telemetry. Five-minute samples interpolate pressure, speed, GSM components and illustrative Kp between chosen UTC knots. Density follows from pressure, Kp is rounded and Bx is assumed zero. The times, field orientation and path between peaks are illustrative. The quiet state is about 400 km/s, 2 nPa, Bz = 0. The stress case reaches 69 nT, 53 cm⁻³ and 53 nPa at separate or overlapping phases, then 1006 km/s on May 12. Kp 9 corresponds to G5. The approximately −412 nT Dst benchmark is context only. It is neither a fitting target nor a sampled series. See [NOAA's event report](https://www.swpc.noaa.gov/news/g5-conditions-observed), [Kyoto Dst](https://wdc.kugi.kyoto-u.ac.jp/dst_realtime/202405/) and [NASA OMNI](https://omniweb.gsfc.nasa.gov/) for independent event data. Index revisions and averaging intervals can change extrema.
 - **Impact guide** uses illustrative thresholds. Severe takes precedence at Kp ≥ 8 or modeled Dst ≤ −200 nT, compressed below 8 Rᴇ, unsettled at Kp ≥ 4 or Dst < −30 nT, quiet otherwise. G0 means below storm level and G1–G5 use integer Kp bands 5–9. The rough auroral edge (67 − 2.5 Kp degrees magnetic latitude) ignores local time, viewing conditions and hemisphere asymmetries. No ground current, signal loss or satellite exposure is calculated.
@@ -41,8 +41,8 @@ Relative to [NOAA SWPC services](https://services.swpc.noaa.gov/):
 
 | Quantity | JSON path | Fallback |
 | --- | --- | --- |
-| IMF | products/solar-wind/mag-1-day.json | |
-| Plasma | products/solar-wind/plasma-1-day.json | products/solar-wind/plasma-2-hour.json |
+| IMF | json/rtsw/rtsw_mag_1m.json | products/solar-wind/mag-1-day.json (legacy) |
+| Plasma | json/rtsw/rtsw_wind_1m.json | products/solar-wind/plasma-1-day.json and plasma-2-hour.json (legacy) |
 | Kp | json/planetary_k_index_1m.json | |
 | Dst | products/kyoto-dst.json | json/geospace/geospace_dst_1_hour.json |
 | GOES 0.1–0.8 nm flux | json/goes/primary/xrays-1-day.json | |

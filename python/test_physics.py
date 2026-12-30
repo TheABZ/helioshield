@@ -97,6 +97,12 @@ class Physics(unittest.TestCase):
             self.assertAlmostEqual(result["rows"][0]["ey"], 1.2)
             json.dumps(result, allow_nan=False)
 
+    def test_active_wind(self):
+        row = dict(time_tag="2026-12-30T12:07:00Z", proton_density=1.89, proton_speed=612.2)
+        rows = [dict(row, active=True), dict(row, active=False, proton_speed=400)]
+        values = f.parse(rows, ["density|proton_density", "speed|proton_speed"], [(0,1000),(1,5000)])
+        self.assertEqual(list(values.values()), [[1.89,612.2]])
+
     def test_no_valid_wind(self):
         with patch.object(f, "read", return_value=(None, {})):
             self.assertRaises(ValueError, f.snapshot)

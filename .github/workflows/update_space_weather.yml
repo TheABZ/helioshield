@@ -12,6 +12,9 @@ jobs:
   prepare:
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
+    outputs:
+      digest: ${{ steps.verify.outputs.digest }}
+      enabled: ${{ steps.verify.outputs.enabled }}
     permissions:
       contents: write
     steps:
@@ -35,12 +38,23 @@ jobs:
             git commit -m "Refresh NOAA space weather snapshot"
             git push origin HEAD:main
           fi
+      - id: verify
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          echo "digest=$(sha256sum data/live_snapshot.json | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+          enabled=$(gh api "repos/$GITHUB_REPOSITORY" --jq .has_pages)
+          echo "enabled=$enabled" >> "$GITHUB_OUTPUT"
+          if [ "$enabled" != true ]; then
+            echo "::warning::Pages disabled. Select GitHub Actions under Settings > Pages > Source."
+          fi
       - run: mkdir site && cp -R index.html style.css js data site/
-      - uses: actions/upload-pages-artifact@v3
+      - uses: actions/upload-pages-artifact@v5
         with:
           path: site
   deploy:
     needs: prepare
+    if: needs.prepare.outputs.enabled == 'true'
     permissions:
       pages: write
       id-token: write
@@ -50,4 +64,23 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - id: publish
-        uses: actions/deploy-pages@v4
+        uses: actions/deploy-pages@v5
+      - name: Verify public workbench and NOAA snapshot
+        env:
+          SITE: ${{ steps.publish.outputs.page_url }}
+          DIGEST: ${{ needs.prepare.outputs.digest }}
+        run: |
+          for attempt in {1..6}; do
+            url="${SITE%/}/"
+            if curl -fsSL --max-time 15 "$url" -o home.html &&
+              grep -q '<title>HelioShield' home.html &&
+              curl -fsSL --max-time 15 "${url}data/live_snapshot.json?run=$GITHUB_RUN_ID-$attempt" -o snapshot.json &&
+              echo "$DIGEST  snapshot.json" | sha256sum -c - &&
+              jq -e '.source == "NOAA SWPC Snapshot" and (.rows[-1].t > 0)' snapshot.json; then
+              jq -r '"Published wind UTC: " + (.rows[-1].t | todate)' snapshot.json >> "$GITHUB_STEP_SUMMARY"
+              exit 0
+            fi
+            sleep 10
+          done
+          echo "::error::Public site or NOAA snapshot did not match this deployment"
+          exit 1

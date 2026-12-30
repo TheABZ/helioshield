@@ -103,15 +103,12 @@ test("poll rejects nulls and accepts zero", async (t) => {
   t.mock.method(globalThis, "fetch", async (url) => ({
     ok: true,
     json: async () =>
-      url.includes("mag-")
-        ? [
-            ["time_tag", "bz_gsm", "by_gsm"],
-            ["2024-05-10 17:00:00", "0", "2"],
-            ["2024-05-10 17:01:00", null, "2"],
-          ]
+      url.includes("live_snapshot")
+        ? {rows:[null,{t:1,n:5,v:400,bz:0,by:2},{t:2,n:5,v:400,bz:null,by:2}]}
         : [null, { time_tag: "2024-05-10T17:01:00Z", estimated_kp: "0" }],
   }));
-  const { field, index } = await poll();
-  assert.equal(field.bz, 0);
+  const { snapshot, index } = await poll();
+  assert.equal(snapshot.rows.length, 1);
+  assert.equal(snapshot.rows[0].bz, 0);
   assert.equal(index.value, 0);
 });

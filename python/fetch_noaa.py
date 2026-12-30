@@ -14,8 +14,8 @@ BASE = "https://services.swpc.noaa.gov/"
 WIND = "products/solar-wind/"
 MAG = WIND + "mag-1-day"
 PLASMA = [WIND + "plasma-" + span for span in ("1-day", "2-hour")]
-MAG_PATHS = [MAG, "json/rtsw/rtsw_mag_1m"]
-PLASMA.append("json/rtsw/rtsw_wind_1m")
+MAG_PATHS = ["json/rtsw/rtsw_mag_1m", MAG]
+PLASMA.insert(0, "json/rtsw/rtsw_wind_1m")
 KP = "json/planetary_k_index_1m"
 DST = ["products/kyoto-dst", "json/geospace/geospace_dst_1_hour"]
 XRAY = "json/goes/primary/xrays-1-day"
@@ -86,7 +86,6 @@ def snapshot():
     )
     times = sorted(mag.keys() & plasma.keys())
     if not times:
-        print(f"::error::No overlapping UTC minutes ({len(mag)} magnetic, {len(plasma)} plasma)")
         raise ValueError("No simultaneous valid wind samples")
     kp_source, kp = read([KP], ["estimated_kp|kp_index|kp"], [(0, 9)])
     dst_source, dst = read(DST, ["dst|Dst"], [(-3000, 1000)])
@@ -114,7 +113,10 @@ def snapshot():
 
 
 if __name__ == "__main__":
-    payload = snapshot()
+    try:
+        payload = snapshot()
+    except ValueError as error:
+        raise SystemExit(f"::error::{error}") from error
     path = ROOT / "data/live_snapshot.json"
     old = json.loads(path.read_text())
     if not old.get("placeholder") and old["rows"][-1]["t"] > payload["rows"][-1]["t"]:

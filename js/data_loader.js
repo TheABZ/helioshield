@@ -15,7 +15,9 @@ export async function load() {
       get("./data/" + name + ".json"),
     ),
   );
-  const live = snapshot.value;
+  return {live: validate(snapshot.value), storm: storm.value};
+}
+function validate(live) {
   let last = -1;
   if (Array.isArray(live?.rows))
     live.rows = live.rows.filter((r) => {
@@ -36,7 +38,7 @@ export async function load() {
       if (!valid(r.obs, 3000)) r.obs = null;
       return true;
     });
-  return { live: Array.isArray(live?.rows) && live.rows.length ? live : null, storm: storm.value };
+  return Array.isArray(live?.rows) && live.rows.length ? live : null;
 }
 export function replay(knots) {
   const rows = [];
@@ -66,25 +68,11 @@ function numeric(x) {
 }
 export async function poll() {
   const root = "https://services.swpc.noaa.gov/";
-  const [mag, kp] = await Promise.allSettled(
-    [
-      "products/solar-wind/mag-1-day.json",
-      "json/planetary_k_index_1m.json",
-    ].map((path) => get(root + path)),
-  );
-  let field, index;
-  if (Array.isArray(mag.value?.[0])) {
-    const [keys, ...rows] = mag.value;
-    for (const row of rows) {
-      if (!Array.isArray(row)) continue;
-      const getKey = (k) => row[keys.indexOf(k)];
-      const t = utc(String(getKey("time_tag"))),
-        by = numeric(getKey("by_gsm")),
-        bz = numeric(getKey("bz_gsm"));
-      if (t > (field?.t ?? 0) && valid(by, 500) && valid(bz, 500))
-        field = { t, by, bz };
-    }
-  }
+  const [snapshot, kp] = await Promise.allSettled([
+    get("./data/live_snapshot.json"),
+    get(root + "json/planetary_k_index_1m.json"),
+  ]);
+  let index;
   if (Array.isArray(kp.value))
     for (const r of kp.value) {
       const value = numeric(r?.estimated_kp ?? r?.kp_index ?? r?.kp),
@@ -92,5 +80,5 @@ export async function poll() {
       if (t > (index?.t ?? 0) && valid(value, 9) && value >= 0)
         index = { value, t };
     }
-  return { field, index };
+  return { snapshot: validate(snapshot.value), index };
 }
