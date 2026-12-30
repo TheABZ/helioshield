@@ -1,0 +1,14 @@
+name: NOAA half-hourly schedule
+on:
+  schedule:
+    - cron: '11 * * * *'
+    - cron: '41 * * * *'
+
+permissions:
+  contents: write
+  pages: write
+  id-token: write
+
+jobs:
+  refresh:
+    uses: ./.github/workflows/update_space_weather.yml
