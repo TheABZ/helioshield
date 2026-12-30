@@ -1,7 +1,7 @@
 name: Space weather and Pages
 on:
   schedule:
-    - cron: '7,37 * * * *'
+    - cron: '6,36 * * * *'
   workflow_dispatch:
   push:
     branches: [main]
