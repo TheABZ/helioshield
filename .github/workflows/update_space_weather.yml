@@ -27,6 +27,19 @@ jobs:
           node-version: '24'
       - name: Refresh NOAA snapshot
         run: python -B python/fetch_noaa.py
+      - name: Check NOAA wind freshness
+        run: |
+          previous=$(git show HEAD:data/live_snapshot.json | jq -er '.rows[-1].t')
+          current=$(jq -er '.rows[-1].t' data/live_snapshot.json)
+          age=$(( $(date +%s) - current ))
+          echo "Wind UTC: $(date -u -d "@$previous" -Iseconds) → $(date -u -d "@$current" -Iseconds) (age: ${age}s)" >> "$GITHUB_STEP_SUMMARY"
+          if (( age > 5400 || age < -300 )); then
+            echo "::error::NOAA wind timestamp is outside the freshness window (age: ${age}s)"
+            exit 1
+          fi
+          if [[ "$GITHUB_EVENT_NAME" == schedule && "$current" == "$previous" ]]; then
+            echo "::warning::No newer matched wind sample available this cycle"
+          fi
       - run: python -B -m unittest discover -s python
       - run: node tests/test_physics.mjs
       - name: Save changed snapshot
