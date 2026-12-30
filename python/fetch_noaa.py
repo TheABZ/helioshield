@@ -14,6 +14,8 @@ BASE = "https://services.swpc.noaa.gov/"
 WIND = "products/solar-wind/"
 MAG = WIND + "mag-1-day"
 PLASMA = [WIND + "plasma-" + span for span in ("1-day", "2-hour")]
+MAG_PATHS = [MAG, "json/rtsw/rtsw_mag_1m"]
+PLASMA.append("json/rtsw/rtsw_wind_1m")
 KP = "json/planetary_k_index_1m"
 DST = ["products/kyoto-dst", "json/geospace/geospace_dst_1_hour"]
 XRAY = "json/goes/primary/xrays-1-day"
@@ -29,6 +31,8 @@ def parse(data, fields, limits):
     result = {}
     for row in data:
         if not isinstance(row, dict):
+            continue
+        if row.get("active") in (False, "false", "False", 0):
             continue
         if "flux" in fields and row.get("energy") != "0.1-0.8nm":
             continue
@@ -61,21 +65,28 @@ def read(paths, fields, limits):
     for path in paths:
         try:
             with urlopen(BASE + path + ".json", timeout=15) as response:
-                rows = parse(json.load(response), fields, limits)
+                data = json.load(response)
+                rows = parse(data, fields, limits)
             if rows:
+                if path.startswith("json/rtsw/"):
+                    max_time = max(rows)
+                    rows = {t: r for t, r in rows.items() if t > max_time - 86400}
                 return path, rows
+            columns = list(data[0]) if isinstance(data, list) and data and isinstance(data[0], (list, dict)) else []
+            print(f"::warning::{path}: no valid records, columns {columns[:30]}")
         except (OSError, ValueError, HTTPError) as error:
-            print(path, error)
+            print(f"::warning::{path}: {error}")
     return None, {}
 
 
 def snapshot():
-    mag_source, mag = read([MAG], ["by_gsm", "bz_gsm"], [(-500, 500)] * 2)
+    mag_source, mag = read(MAG_PATHS, ["by_gsm", "bz_gsm"], [(-500, 500)] * 2)
     plasma_source, plasma = read(
-        PLASMA, ["density", "speed"], [(0.000001, 1000), (1, 5000)]
+        PLASMA, ["density|proton_density", "speed|proton_speed"], [(0.000001, 1000), (1, 5000)]
     )
     times = sorted(mag.keys() & plasma.keys())
     if not times:
+        print(f"::error::No overlapping UTC minutes ({len(mag)} magnetic, {len(plasma)} plasma)")
         raise ValueError("No simultaneous valid wind samples")
     kp_source, kp = read([KP], ["estimated_kp|kp_index|kp"], [(0, 9)])
     dst_source, dst = read(DST, ["dst|Dst"], [(-3000, 1000)])

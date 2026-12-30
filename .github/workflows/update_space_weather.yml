@@ -15,15 +15,14 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v6
         with:
           python-version: '3.12'
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v6
         with:
           node-version: '24'
-      - name: Refresh on schedule or manual dispatch
-        if: github.event_name != 'push'
+      - name: Refresh NOAA snapshot
         run: python -B python/fetch_noaa.py
       - run: python -B -m unittest discover -s python
       - run: node tests/test_physics.mjs
