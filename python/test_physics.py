@@ -1,0 +1,102 @@
+import json
+import math
+import unittest
+from unittest.mock import patch
+
+import physics as m
+import fetch_noaa as f
+
+
+class Physics(unittest.TestCase):
+    def test_quiet(self):
+        self.assertAlmostEqual(m.shue(2, 0)[0], 10.25, delta=0.02)
+
+    def test_compression(self):
+        self.assertAlmostEqual(m.shue(8, 0)[0], 8.31, delta=0.02)
+
+    def test_inverse(self):
+        for p, bz in ((0.1, 20), (2, 0), (53, -30)):
+            r, a = m.shue(p, bz)
+            self.assertEqual(m.radius(r, a, 0), r)
+            self.assertLess(abs(m.needed(r, bz) / p - 1), 1e-6)
+
+    def test_geo(self):
+        self.assertLess(m.shue(53, -30)[0], 6.6)
+
+    def test_decay(self):
+        self.assertAlmostEqual(1 / m.A, 27778, delta=1)
+        self.assertAlmostEqual(m.rk4(-100, 0, 1 / m.A) / -100, math.exp(-1), places=10)
+
+    def test_equilibrium(self):
+        self.assertEqual(m.injection(0.5), 0)
+        eq = -0.0015 * 4.5 / m.A
+        self.assertAlmostEqual(m.rk4(eq, 5, 3600), eq)
+
+    def test_newell(self):
+        self.assertEqual(m.model(5, 400, 10, 0)["coupling"], 0)
+        self.assertAlmostEqual(
+            m.model(5, 400, -10, 0)["coupling"], 400 ** (4 / 3) * 10 ** (2 / 3)
+        )
+
+    def test_scaling(self):
+        p = m.pressure(5, 400)
+        self.assertEqual(m.pressure(5, 800), 4 * p)
+        self.assertEqual(m.pressure(10, 400), 2 * p)
+
+    def test_invalid(self):
+        for value in (0, -1, math.inf, math.nan):
+            self.assertRaises(ValueError, m.pressure, 5, value)
+            self.assertRaises(ValueError, m.shue, value, 0)
+            self.assertRaises(ValueError, m.needed, value, 0)
+
+    def test_coefficients(self):
+        self.assertAlmostEqual(m.correction(4), 11.6)
+        self.assertAlmostEqual(m.correction(4, True), 3.52)
+
+    def test_schema(self):
+        data = json.loads((f.ROOT / "data/live_snapshot.json").read_text())
+        self.assertTrue(data["source"])
+        self.assertTrue(data["rows"])
+        last = -1
+        for r in data["rows"]:
+            self.assertGreater(r["t"], last)
+            last = r["t"]
+            self.assertGreater(r["n"], 0)
+            self.assertGreater(r["v"], 0)
+            for k in ["n", "v", "by", "bz"]:
+                self.assertTrue(math.isfinite(r[k]))
+            if not data.get("placeholder"):
+                self.assertAlmostEqual(
+                    r["r0"], m.shue(m.pressure(r["n"], r["v"]), r["bz"])[0]
+                )
+                self.assertTrue(math.isfinite(r["dst"]))
+
+    def test_ingestion(self):
+        t = "2024-05-10 17:00:00"
+        data = [
+            ["time_tag", "by_gsm", "bz_gsm"],
+            [t, "2", "-3"],
+            [t, None, 0],
+            [t, 1, "nan"],
+            [],
+            None,
+        ]
+        mag = f.parse(data, ["by_gsm", "bz_gsm"], [(-500, 500)] * 2)
+        self.assertEqual(list(mag.values()), [[2, -3]])
+        stamp = next(iter(mag))
+        feeds = [
+            (f.MAG, mag),
+            (f.PLASMA[1], {stamp: [5, 400]}),
+            (None, {}),
+            (f.DST[0], {stamp: [-12]}),
+            (None, {}),
+        ]
+        with patch.object(f, "read", side_effect=feeds):
+            result = f.snapshot()
+            self.assertEqual(result["rows"][0]["obs"], -12)
+            self.assertAlmostEqual(result["rows"][0]["ey"], 1.2)
+            json.dumps(result, allow_nan=False)
+
+    def test_no_valid_wind(self):
+        with patch.object(f, "read", return_value=(None, {})):
+            self.assertRaises(ValueError, f.snapshot)

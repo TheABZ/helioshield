@@ -1,0 +1,54 @@
+name: Space weather and Pages
+on:
+  schedule:
+    - cron: '7,37 * * * *'
+  workflow_dispatch:
+  push:
+    branches: [main]
+concurrency:
+  group: helioshield-pages
+  cancel-in-progress: false
+jobs:
+  prepare:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Refresh on schedule or manual dispatch
+        if: github.event_name != 'push'
+        run: python -B python/fetch_noaa.py
+      - run: python -B -m unittest discover -s python
+      - run: node tests/test_physics.mjs
+      - name: Save changed snapshot
+        run: |
+          git add data/live_snapshot.json
+          if ! git diff --cached --quiet; then
+            git config user.name 'github-actions[bot]'
+            git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+            git commit -m "Refresh NOAA space weather snapshot"
+            git push origin HEAD:main
+          fi
+      - run: mkdir site && cp -R index.html style.css js data site/
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
+  deploy:
+    needs: prepare
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.publish.outputs.page_url }}
+    runs-on: ubuntu-latest
+    steps:
+      - id: publish
+        uses: actions/deploy-pages@v4
