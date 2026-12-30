@@ -94,15 +94,84 @@ class Physics(unittest.TestCase):
         with patch.object(f, "read", side_effect=feeds):
             result = f.snapshot()
             self.assertEqual(result["rows"][0]["obs"], -12)
+            self.assertEqual(result["observed_at_utc"], "2024-05-10T17:00:00+00:00")
+            self.assertFalse(result["is_placeholder"])
+            self.assertTrue(result["synced_at_utc"].endswith("+00:00"))
             self.assertAlmostEqual(result["rows"][0]["ey"], 1.2)
             json.dumps(result, allow_nan=False)
 
     def test_active_wind(self):
-        row = dict(time_tag="2026-12-30T12:07:00Z", proton_density=1.89, proton_speed=612.2)
+        row = dict(
+            time_tag="2026-12-30T12:07:00Z", proton_density=1.89, proton_speed=612.2
+        )
         rows = [dict(row, active=True), dict(row, active=False, proton_speed=400)]
-        values = f.parse(rows, ["density|proton_density", "speed|proton_speed"], [(0,1000),(1,5000)])
-        self.assertEqual(list(values.values()), [[1.89,612.2]])
+        values = f.parse(
+            rows,
+            ["density|proton_density", "speed|proton_speed"],
+            [(0, 1000), (1, 5000)],
+        )
+        self.assertEqual(list(values.values()), [[1.89, 612.2]])
 
     def test_no_valid_wind(self):
         with patch.object(f, "read", return_value=(None, {})):
             self.assertRaises(ValueError, f.snapshot)
+
+    def test_helium(self):
+        band = m.shue_helium_band(2, 0)
+        self.assertLess(band["r_0_high"], band["r_0_base"])
+        self.assertAlmostEqual(band["r_0_high"], 9.97, delta=0.02)
+        self.assertEqual(band["alpha_high"], m.shue(2.4, 0)[1])
+        self.assertNotEqual(band["alpha_high"], band["alpha_base"])
+
+    def test_no_helium(self):
+        b = m.shue_helium_band(2, 0, 0)
+        self.assertEqual(b["r_0_high"], b["r_0_base"])
+        self.assertEqual(b["alpha_high"], b["alpha_base"])
+
+    def test_split(self):
+        for p, z in [(2, 0), (25, -15), (15, 10)]:
+            d = m.compute_compression_attribution(p, z)
+            self.assertLess(
+                abs(d["delta_pressure"] + d["delta_bz"] - d["delta_total"]), 1e-9
+            )
+        self.assertLess(d["delta_pressure"], 0)
+        self.assertGreater(d["delta_bz"], 0)
+
+    def test_quiet_identity(self):
+        d = m.compute_compression_attribution(2, 0)
+        for k in ("delta_pressure", "delta_bz", "delta_total"):
+            self.assertEqual(d[k], 0)
+
+    def test_preserve(self):
+        from tempfile import TemporaryDirectory
+        from pathlib import Path
+
+        with TemporaryDirectory() as tmp:
+            path = Path(tmp) / "snapshot.json"
+            original = (f.ROOT / "data/live_snapshot.json").read_bytes()
+            path.write_bytes(original)
+            with patch.object(f, "read", return_value=(None, {})), patch(
+                "builtins.print"
+            ) as warning:
+                self.assertFalse(f.refresh(path))
+                self.assertIn("Keeping last good", warning.call_args.args[0])
+            self.assertEqual(path.read_bytes(), original)
+
+    def test_header_mapping(self):
+        t = "2024-05-10 17:00:00"
+        data = [["speed", "time_tag", "density"], [400, t, "5"]]
+        data.extend([[400, t, bad] for bad in [None, "null", "", "bad", "inf"]])
+        data.append([400, t])
+        self.assertEqual(
+            list(f.parse(data, ["density", "speed"], [(0, 100), (1, 2000)]).values()),
+            [[5, 400]],
+        )
+
+    def test_nonfinite(self):
+        for x in [math.nan, math.inf, -math.inf]:
+            self.assertRaises(ValueError, m.model, 5, 400, x, 0)
+            self.assertRaises(ValueError, m.model, 5, 400, 0, x)
+            self.assertRaises(ValueError, m.rk4, 1, 2, x)
+        self.assertRaises(ValueError, m.radius, 10, 0.5, math.pi)
+        self.assertEqual(m.model(5, 400, 5, 0)["ey"], 0)
+        self.assertEqual(m.model(5, 400, -5, 0)["ey"], 2)

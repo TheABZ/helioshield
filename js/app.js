@@ -1,5 +1,11 @@
-import { integrate, needed, GEO } from "./physics.js";
-import { load, poll, replay } from "./data_loader.js";
+import {
+  integrate,
+  needed,
+  GEO,
+  shue_helium_band,
+  compute_compression_attribution,
+} from "./physics.js";
+import { load, poll, replay, modes, bounds, parseView } from "./data_loader.js";
 import { diagram, chart } from "./renderer.js";
 const $ = (id) => document.getElementById(id);
 const stamp = (t) =>
@@ -23,12 +29,124 @@ let mode = 0,
   message = "",
   polled = false;
 const keys = ["n", "v", "bz", "by"];
-for (const [i, [name, min, max, step]] of [
-  ["Density · cm⁻³", 0.01, 100, 0.01],
-  ["Speed · km/s", 200, 2000, 1],
-  ["IMF Bz · nT", -80, 60, 0.5],
-  ["IMF By · nT", -80, 80, 0.5],
+const initial = parseView(location.search);
+let peak, pollTime, urlTimer, copyTimer;
+function writeURL() {
+  const q = new URLSearchParams({ mode: modes[mode] });
+  for (const k of keys) q.set(k, $(k).value);
+  q.set("he", +$("he").checked);
+  q.set("ghost", +$("ghost").checked);
+  q.set("model", $("alternate").checked ? "obrien" : "burton");
+  const url = "?" + q + location.hash;
+  if (location.search !== "?" + q) history.replaceState(null, "", url);
+}
+function syncURL() {
+  clearTimeout(urlTimer);
+  urlTimer = setTimeout(writeURL, 160);
+}
+$("copy").onclick = async () => {
+  writeURL();
+  try {
+    await navigator.clipboard.writeText(location.href);
+    $("copy").textContent = "Copied!";
+    clearTimeout(copyTimer);
+    copyTimer = setTimeout(
+      () => ($("copy").textContent = "Copy Scenario Link"),
+      1700,
+    );
+  } catch {
+    window.prompt("Copy Scenario Link", location.href);
+  }
+};
+function freshness() {
+  const el = $("source");
+  el.classList.remove("alert");
+  if (mode === 1) {
+    el.textContent = "Sandbox · 6 h constant forcing";
+    return;
+  }
+  if (mode === 2) {
+    el.textContent = storm.source + "\n" + stamp(state.t);
+    return;
+  }
+  const observed = Date.parse(live.observed_at_utc) / 1000;
+  const windTime =
+    Number.isFinite(observed) && Math.abs(observed - state.t) < 60
+      ? observed
+      : state.t;
+  const age = Date.now() / 1000 - windTime;
+  const stale = age > 7200;
+  const format = (iso) =>
+    Number.isFinite(Date.parse(iso))
+      ? stamp(Date.parse(iso) / 1000)
+      : "unavailable";
+  const lines = [
+    live.placeholder
+      ? "PLACEHOLDER"
+      : (polled ? "Live Poll + " : "") +
+        "NOAA SWPC Snapshot" +
+        (stale ? " · STALE" : ""),
+  ];
+  el.classList.toggle("alert", stale || live.placeholder);
+  lines.push(
+    "Data observed · " +
+      (live.placeholder
+        ? "unavailable"
+        : stamp(windTime) +
+          " · " +
+          Math.max(0, Math.floor(age / 60)) +
+          " min ago"),
+  );
+  const { mag_observed_at_utc: mag, plasma_observed_at_utc: plasma } = live;
+  if (Math.abs(Date.parse(mag) - Date.parse(plasma)) > 300000)
+    lines.push("IMF · " + format(mag), "Plasma · " + format(plasma));
+  lines.push("Pipeline sync · " + format(live.synced_at_utc));
+  if (pollTime) lines.push("Browser poll · " + stamp(pollTime));
+  el.textContent = lines.join("\n");
+}
+const signed = (x) => (x > 0 ? "+" : "") + x.toFixed(2);
+function science() {
+  const band = shue_helium_band(state.p, state.bz);
+  $("bandNote").hidden = !$("he").checked;
+  $("shift").value =
+    "r₀: " +
+    state.r0.toFixed(2) +
+    " → " +
+    band.r_0_high.toFixed(2) +
+    " Rᴇ (" +
+    signed(band.delta_r0) +
+    " Rᴇ)";
+  $("ghostControl").hidden = mode === 2 || !peak;
+  $("peakNote").hidden = $("ghostControl").hidden || !$("ghost").checked;
+  if (peak)
+    $("peak").value =
+      "Gannon 2024 param. peak: r₀ = " + peak.r0.toFixed(2) + " Rᴇ";
+  const {
+    delta_pressure: a,
+    delta_bz: b,
+    delta_total: total,
+  } = compute_compression_attribution(state.p, state.bz);
+  const extent = Math.max(Math.abs(a), Math.abs(b), Math.abs(total), 1e-12);
+  // Each side of the central tick stacks contributions of the same sign.
+  for (const [id, value, start] of [
+    ["ram", a, 0],
+    ["erosion", b, a * b > 0 ? a : 0],
+  ]) {
+    const bar = $(id);
+    bar.style.left = 50 + (50 * (start + Math.min(0, value))) / extent + "%";
+    bar.style.width = (50 * Math.abs(value)) / extent + "%";
+  }
+  $("dp").textContent = "P_dyn " + signed(a);
+  $("db").textContent = "Bz " + signed(b);
+  $("net").textContent = "Net " + signed(total) + " Rᴇ";
+}
+for (const [i, name] of [
+  "Density · cm⁻³",
+  "Speed · km/s",
+  "IMF Bz · nT",
+  "IMF By · nT",
 ].entries()) {
+  const [min, max, , step] = bounds[keys[i]];
   const key = keys[i];
   $("sliders").insertAdjacentHTML(
     "beforeend",
@@ -59,7 +177,16 @@ for (const [name, values] of Object.entries(presets)) {
   };
   $("presets").append(button);
 }
-$("presets").firstChild.click();
+for (const k of keys) $(k).value = initial[k];
+const preset = Object.values(presets).find((values) =>
+  keys.every((k, i) => +$(k).value === values[i]),
+);
+sandbox(preset?.[4]);
+$("he").checked = initial.he;
+$("ghost").checked = initial.ghost;
+$("alternate").checked = initial.model === "obrien";
+$("he").onchange = $("ghost").onchange = render;
+
 function stop() {
   clearInterval(timer);
   timer = null;
@@ -125,7 +252,13 @@ function solve() {
 }
 function draw() {
   if (!state) return;
-  diagram($("map"), state, zoom);
+  diagram(
+    $("map"),
+    state,
+    zoom,
+    $("he").checked && shue_helium_band(state.p, state.bz),
+    mode !== 2 && $("ghost").checked && peak,
+  );
   for (const k of ["bz", "p", "dst"]) chart($(k + "Chart"), rows, k);
   if (document.querySelector("details").open)
     chart($("history"), rows, "dst", true);
@@ -145,7 +278,7 @@ function render() {
   const kp = mode ? state.kp : live.kp?.value;
   const hasKp = Number.isFinite(kp) && kp >= 0 && kp <= 9;
   const g = hasKp ? Math.max(0, Math.floor(kp) - 4) : null;
-  const stale = !mode && !placeholder && Date.now() / 1000 - t > 5400;
+
   const severe = kp >= 8 || dst <= -200;
   $("headline").textContent = severe
     ? "Severe Storm"
@@ -162,16 +295,9 @@ function render() {
         ? "#ce8517"
         : "#25836d",
   );
-  $("source").textContent = sandboxMode
-    ? "Sandbox · 6 h constant forcing\n" + stamp(Date.now() / 1000)
-    : replaying
-      ? storm.source + "\n" + stamp(t)
-      : placeholder
-        ? "Placeholder · no observation time"
-        : (polled ? "Live Poll + NOAA SWPC Snapshot" : "NOAA SWPC Snapshot") +
-          "\nWind · " +
-          stamp(t) +
-          (stale ? " · STALE" : "");
+  freshness();
+  science();
+  syncURL();
   $("notice").textContent = mode
     ? ""
     : [
@@ -266,8 +392,13 @@ $("refresh").onclick = async () => {
   $("refresh").disabled = true;
   try {
     const { snapshot, index } = await poll();
-    const updated = snapshot && !snapshot.placeholder &&
-      snapshot.rows.at(-1).t > live.rows.at(-1).t;
+    const updated =
+      snapshot &&
+      !snapshot.placeholder &&
+      (snapshot.rows.at(-1).t > live.rows.at(-1).t ||
+        (snapshot.rows.at(-1).t === live.rows.at(-1).t &&
+          Date.parse(snapshot.synced_at_utc) >
+            (Date.parse(live.synced_at_utc) || 0)));
     if (updated) {
       if (live.kp && live.kp.t > (snapshot.kp?.t ?? 0)) snapshot.kp = live.kp;
       live = snapshot;
@@ -278,11 +409,15 @@ $("refresh").onclick = async () => {
       live.kp = index;
       polled = true;
     }
-    message = (received ? "Kp received. " : "No newer Kp. ") +
-      (updated ? "Wind snapshot updated." : "No newer wind snapshot. Retained current inputs.");
+    message =
+      (received ? "Kp received. " : "No newer Kp. ") +
+      (updated
+        ? "Wind snapshot updated."
+        : "No newer wind snapshot. Retained current inputs.");
   } catch {
     message = "Poll failed. Retaining previous inputs.";
   } finally {
+    pollTime = Date.now() / 1000;
     $("refresh").disabled = false;
     render();
   }
@@ -386,6 +521,7 @@ for (const b of document.querySelectorAll("button")) b.disabled = true;
 ({ live, storm } = await load());
 if (storm?.knots) {
   profile = replay(storm.knots);
+  peak = integrate(profile).reduce((a, b) => (a.r0 < b.r0 ? a : b));
   $("scrub").max = profile.length - 1;
   $("warning").textContent = storm.notice;
 }
@@ -393,6 +529,11 @@ for (const b of document.querySelectorAll("button")) b.disabled = false;
 tabs.forEach((tab, i) => (tab.onclick = () => select(i)));
 tabs[2].disabled = !profile;
 tabs[0].disabled = !live;
-select(live ? 0 : profile ? 2 : 1);
+const requested = modes.indexOf(initial.mode);
+select(!tabs[requested].disabled ? requested : live ? 0 : profile ? 2 : 1);
+setInterval(freshness, 60000);
+const observer = new ResizeObserver(draw);
+for (const id of ["map", "wind", "history"]) observer.observe($(id));
+
 if (!live)
   $("notice").textContent = "Snapshot unavailable · showing simulation.";

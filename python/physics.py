@@ -7,7 +7,7 @@ GEO = 6.6
 
 
 def positive(x):
-    if not isfinite(x) or x <= 0:
+    if finite(x) <= 0:
         raise ValueError("Expected finite positive input")
     return x
 
@@ -17,7 +17,7 @@ def pressure(n, v):
 
 
 def nose(bz):
-    return 10.22 + 1.29 * tanh(0.184 * (bz + 8.14))
+    return 10.22 + 1.29 * tanh(0.184 * (finite(bz) + 8.14))
 
 
 def needed(r, bz):
@@ -32,7 +32,9 @@ def shue(p, bz):
 
 
 def radius(r0, alpha, theta):
-    return r0 * (2 / (1 + cos(theta))) ** alpha
+    if abs(finite(theta)) > 5 * 3.141592653589793 / 6:
+        raise ValueError("Outside plot domain")
+    return positive(r0) * (2 / (1 + cos(theta))) ** finite(alpha)
 
 
 def correction(p, alternate=False):
@@ -41,11 +43,16 @@ def correction(p, alternate=False):
 
 
 def injection(ey):
-    return -0.0015 * (ey - 0.5) if ey > 0.5 else 0
+    return -0.0015 * (ey - 0.5) if finite(ey) > 0.5 else 0
 
 
 def rk4(star, ey, seconds):
     """Piecewise constant forcing, steps of at most one minute."""
+
+    finite(star)
+    finite(ey)
+    if finite(seconds) < 0:
+        raise ValueError("Negative time")
 
     def rate(x):
         return injection(ey) - A * x
@@ -62,6 +69,7 @@ def rk4(star, ey, seconds):
 
 
 def model(n, v, bz, by):
+    finite(by)
     p = pressure(n, v)
     r0, alpha = shue(p, bz)
     coupling = (
@@ -82,6 +90,7 @@ def integrate(rows, alternate=False):
     star = 0
     previous = None
     for row in rows:
+        finite(row["t"])
         row.update(model(*(row[k] for k in ("n", "v", "bz", "by"))))
         dt = row["t"] - previous["t"] if previous else 0
         if dt > 900:
@@ -91,3 +100,33 @@ def integrate(rows, alternate=False):
         row.update(star=star, dst=star + correction(row["p"], alternate))
         previous = row
     return rows
+
+
+def finite(x):
+    if type(x) not in (int, float) or not isfinite(x):
+        raise ValueError("Expected finite number")
+    return x
+
+
+def shue_helium_band(p_dyn_proton, b_z, alpha_boost=0.20):
+    if finite(alpha_boost) < 0:
+        raise ValueError("Negative mass boost")
+    r, a = shue(p_dyn_proton, b_z)
+    high, exponent = shue(p_dyn_proton * (1 + alpha_boost), b_z)
+    return dict(
+        r_0_base=r, alpha_base=a, r_0_high=high, alpha_high=exponent, delta_r0=high - r
+    )
+
+
+def compute_compression_attribution(p_dyn, b_z, p0=2.0, bz0=0.0):
+    base = shue(p0, bz0)[0]
+    pressure_only = shue(p_dyn, bz0)[0]
+    active = shue(p_dyn, b_z)[0]
+    return dict(
+        r0_base=base,
+        r0_pressure_only=pressure_only,
+        r0_active=active,
+        delta_pressure=pressure_only - base,
+        delta_bz=active - pressure_only,
+        delta_total=active - base,
+    )

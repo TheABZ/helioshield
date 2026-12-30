@@ -1,5 +1,8 @@
 name: Verify workbench
-on: [push, pull_request]
+on:
+  push:
+    paths-ignore: ["data/live_snapshot.json"]
+  pull_request:
 permissions:
   contents: read
 jobs:

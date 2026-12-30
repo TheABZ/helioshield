@@ -104,11 +104,114 @@ test("poll rejects nulls and accepts zero", async (t) => {
     ok: true,
     json: async () =>
       url.includes("live_snapshot")
-        ? {rows:[null,{t:1,n:5,v:400,bz:0,by:2},{t:2,n:5,v:400,bz:null,by:2}]}
+        ? {
+            rows: [
+              null,
+              { t: 1, n: 5, v: 400, bz: 0, by: 2 },
+              { t: 2, n: 5, v: 400, bz: null, by: 2 },
+            ],
+          }
         : [null, { time_tag: "2024-05-10T17:01:00Z", estimated_kp: "0" }],
   }));
   const { snapshot, index } = await poll();
   assert.equal(snapshot.rows.length, 1);
   assert.equal(snapshot.rows[0].bz, 0);
   assert.equal(index.value, 0);
+});
+
+import { parseView } from "../js/data_loader.js";
+test("helium shift and exponent", () => {
+  const b = m.shue_helium_band(2, 0);
+  assert.ok(b.r_0_high < b.r_0_base);
+  near(b.r_0_high, 9.97, 0.02);
+  assert.equal(b.alpha_high, m.shue(2.4, 0)[1]);
+  assert.notEqual(b.alpha_high, b.alpha_base);
+});
+test("zero boost", () => {
+  const b = m.shue_helium_band(2, 0, 0);
+  assert.equal(b.r_0_high, b.r_0_base);
+  assert.equal(b.alpha_high, b.alpha_base);
+});
+test("signed compression", () => {
+  for (const [p, z] of [
+    [2, 0],
+    [25, -15],
+    [15, 10],
+  ]) {
+    const d = m.compute_compression_attribution(p, z);
+    near(d.delta_pressure + d.delta_bz, d.delta_total, 1e-9);
+    if (z > 0) assert.ok(d.delta_pressure < 0 && d.delta_bz > 0);
+  }
+});
+test("quiet identity", () => {
+  const d = m.compute_compression_attribution(2, 0);
+  for (const k of ["delta_pressure", "delta_bz", "delta_total"])
+    near(d[k], 0, 1e-9);
+});
+test("v1.1 Python parity", () => {
+  const expected = JSON.parse(
+    execFileSync(
+      "python",
+      [
+        "-B",
+        "-c",
+        `import physics as p,json
+print(json.dumps([{**p.shue_helium_band(x,z),**p.compute_compression_attribution(x,z)} for x,z in [(2,0),(25,-15),(15,10)]]))`,
+      ],
+      { cwd: new URL("../python/", import.meta.url) },
+    ),
+  );
+  [
+    [2, 0],
+    [25, -15],
+    [15, 10],
+  ].forEach(([p, z], i) => {
+    const actual = {
+      ...m.shue_helium_band(p, z),
+      ...m.compute_compression_attribution(p, z),
+    };
+    for (const [k, x] of Object.entries(expected[i])) near(actual[k], x);
+  });
+});
+test("URL bounds and invalid parameters", () => {
+  assert.deepEqual(
+    parseView(
+      "?mode=bad&n=NaN&v=Infinity&bz=-999&by=10000&ghost=true&he=abc&model=bad",
+    ),
+    {
+      mode: "live",
+      n: 7.47,
+      v: 400,
+      bz: -80,
+      by: 80,
+      ghost: false,
+      he: true,
+      model: "burton",
+    },
+  );
+  assert.deepEqual(
+    parseView(
+      "?mode=sandbox&n=-2&v=3100&bz=90&by=-200&ghost=1&he=0&model=obrien",
+    ),
+    {
+      mode: "sandbox",
+      n: 0.01,
+      v: 2000,
+      bz: 60,
+      by: -80,
+      ghost: true,
+      he: false,
+      model: "obrien",
+    },
+  );
+});
+test("finite inputs and sign", () => {
+  for (const x of [Infinity, -Infinity, NaN]) {
+    assert.throws(() => m.model(5, 400, x, 0));
+    assert.throws(() => m.model(5, 400, 0, x));
+    assert.throws(() => m.rk4(1, 2, x));
+  }
+  assert.throws(() => m.radius(10, 0.5, Math.PI));
+  assert.equal(m.model(5, 400, 5, 0).ey, 0);
+  assert.equal(m.model(5, 400, -5, 0).ey, 2);
 });

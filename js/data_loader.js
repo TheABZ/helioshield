@@ -15,9 +15,11 @@ export async function load() {
       get("./data/" + name + ".json"),
     ),
   );
-  return {live: validate(snapshot.value), storm: storm.value};
+  return { live: validate(snapshot.value), storm: storm.value };
 }
 function validate(live) {
+  if (live && typeof live === "object")
+    live.placeholder = Boolean(live.is_placeholder || live.placeholder);
   let last = -1;
   if (Array.isArray(live?.rows))
     live.rows = live.rows.filter((r) => {
@@ -81,4 +83,30 @@ export async function poll() {
         index = { value, t };
     }
   return { snapshot: validate(snapshot.value), index };
+}
+
+export const modes = ["live", "sandbox", "gannon"];
+export const bounds = {
+  n: [0.01, 100, 7.47, 0.01],
+  v: [200, 2000, 400, 1],
+  bz: [-80, 60, 0, 0.5],
+  by: [-80, 80, 0, 0.5],
+};
+export function parseView(search) {
+  const q = new URLSearchParams(search);
+  const view = {
+    mode: modes.includes(q.get("mode")) ? q.get("mode") : "live",
+    he: q.get("he") !== "0",
+    ghost: q.get("ghost") === "1",
+    model: q.get("model") === "obrien" ? "obrien" : "burton",
+  };
+  for (const [key, [min, max, defaultValue]] of Object.entries(bounds)) {
+    const raw = q.get(key)?.trim();
+    const value = Number(raw);
+    view[key] =
+      raw && Number.isFinite(value)
+        ? Math.max(min, Math.min(value, max))
+        : defaultValue;
+  }
+  return view;
 }

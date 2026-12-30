@@ -1,8 +1,22 @@
-# HelioShield
+# HelioShield v1.1
 
-[GitHub Pages site (after activation)](https://theabz.github.io/helioshield/) · [NOAA operational alerts](https://www.swpc.noaa.gov/)
+[![CI](https://github.com/TheABZ/helioshield/actions/workflows/ci.yml/badge.svg)](https://github.com/TheABZ/helioshield/actions/workflows/ci.yml)
+[![NOAA Live Sync](https://github.com/TheABZ/helioshield/actions/workflows/update_space_weather.yml/badge.svg)](https://github.com/TheABZ/helioshield/actions/workflows/update_space_weather.yml)
+[![Live site](https://img.shields.io/badge/Live_site-HelioShield-263742)](https://theabz.github.io/helioshield/)
+[![MIT License](https://img.shields.io/badge/License-MIT-465864)](LICENSE)
+[![Data source](https://img.shields.io/badge/Data-NOAA_SWPC-346080)](https://services.swpc.noaa.gov/)
+
+[NOAA operational alerts](https://www.swpc.noaa.gov/)
 
 Explore how the solar wind changes Earth's magnetic boundary. Compare a modeled dayside distance with geostationary orbit, explore a storm reconstruction or test your own inputs. This educational workbench runs in a browser with no keys, dependencies, backend or build step. Use official forecasts for safety and operations.
+
+## v1.1 Additions & Methodological Notes
+
+- **Helium envelope.** `shue_helium_band` recomputes both r₀ and α at 1.20 P. Five helium nuclei per hundred protons at the same speed add roughly 20% mass. This sensitivity envelope assumes a representative composition. It carries no live helium measurement or statistical confidence level.
+- **Signed compression.** `compute_compression_attribution` takes r₀ from (2 nPa, 0 nT) to (P, 0) and then (P, Bz). The two changes sum to the net displacement. Inward motion plots left of zero. Shue's multiplicative form makes the split order-dependent.
+- **Peak ghost.** The dashed outline uses the smallest modeled r₀ in the five-minute parametric Gannon replay. It represents a reconstruction.
+- **Time provenance.** `observed_at_utc` records the latest shared UTC minute of plasma and IMF. `synced_at_utc` records successful snapshot generation. The browser reports its last poll separately. Older snapshots use the last row time and show unknown sync time. Invalid, missing, regressing or over-90-minute-old wind data leave the last good file intact.
+- **Share a scenario.** [Open the example](https://theabz.github.io/helioshield/?mode=sandbox&n=20&v=650&bz=-18&he=1&ghost=1). Copy Scenario Link preserves mode, n, v, bz, by, he, ghost and model (burton or obrien). The link stores model inputs. Live data continue to change.
 
 ## Run and reproduce
 
@@ -16,11 +30,11 @@ python -m http.server 8000
 
 Open http://localhost:8000/ over HTTP. ES modules and JSON fetches require an HTTP origin. To replace the placeholder locally with a network snapshot run `python -B python/fetch_noaa.py` and reload. Node calls Python directly for parity checks at every replay step under both pressure corrections. No third-party packages are required.
 
-In **Settings → Pages → Build and deployment**, open **Source** and choose **GitHub Actions**. The Pages workflow publishes on main pushes, manual runs and scheduled updates (minutes 06 and 36 UTC, subject to GitHub scheduling delays or dropped runs). If the initial push predates activation, rerun its deploy job or wait for a successful refresh. Allow Actions to write repository contents for snapshot commits and deploy to github-pages. The workflow stages only the snapshot for Git and publishes only HTML, CSS, JS and data. Failed requests for required inputs leave the previous site intact.
+For new deployments, in **Settings → Pages → Build and deployment**, open **Source** and choose **GitHub Actions**. The Pages workflow publishes on main pushes, manual runs and scheduled updates (minutes 06 and 36 UTC, subject to GitHub scheduling delays or dropped runs). If the initial push predates activation, rerun its deploy job or wait for a successful refresh. Allow Actions to write repository contents for snapshot commits and deploy to github-pages. The workflow stages only the snapshot for Git and publishes only HTML, CSS, JS and data. Failed requests for required inputs leave the previous site intact.
 
 ## Reading the workbench
 
-- **Live Monitor** starts from a checked-in file. Actions retains up to one day of active RTSW samples. Check the wind and Kp timestamps independently. Wind older than 90 minutes at render time is marked stale. Refresh Live checks the same-origin snapshot for newer matched wind data and polls NOAA directly for Kp with an eight-second timeout. A blocked request retains existing data. After the app loads, sandbox and replay run locally without NOAA access. An unavailable snapshot selects replay, then sandbox if both files are unavailable. A cold offline visit requires locally served files.
+- **Live Monitor** starts from a checked-in file. Actions retains up to one day of active RTSW samples. Check the wind and Kp timestamps independently. Wind older than two hours is marked stale. Refresh Live checks the same-origin snapshot for newer matched wind data and polls NOAA directly for Kp with an eight-second timeout. A blocked request retains existing data. After the app loads, sandbox and replay run locally without NOAA access. An unavailable snapshot selects replay, then sandbox if both files are unavailable. A cold offline visit requires locally served files.
 - **What-If Sandbox** applies constant inputs for six hours starting at Dst* = 0. Change the target distance to solve for pressure at the selected Bz. Preset Kp values illustrate scenarios and clear on slider changes. No Kp prediction is inferred from the wind.
 - **Gannon 2024 Replay** — Parametric benchmark profile anchored to published May 10–11, 2024 Gannon storm peaks, NOT raw archived DSCOVR telemetry. Five-minute samples interpolate pressure, speed, GSM components and illustrative Kp between chosen UTC knots. Density follows from pressure, Kp is rounded and Bx is assumed zero. The times, field orientation and path between peaks are illustrative. The quiet state is about 400 km/s, 2 nPa, Bz = 0. The stress case reaches 69 nT, 53 cm⁻³ and 53 nPa at separate or overlapping phases, then 1006 km/s on May 12. Kp 9 corresponds to G5. The approximately −412 nT Dst benchmark is context only. It is neither a fitting target nor a sampled series. See [NOAA's event report](https://www.swpc.noaa.gov/news/g5-conditions-observed), [Kyoto Dst](https://wdc.kugi.kyoto-u.ac.jp/dst_realtime/202405/) and [NASA OMNI](https://omniweb.gsfc.nasa.gov/) for independent event data. Index revisions and averaging intervals can change extrema.
 - **Impact guide** uses illustrative thresholds. Severe takes precedence at Kp ≥ 8 or modeled Dst ≤ −200 nT, compressed below 8 Rᴇ, unsettled at Kp ≥ 4 or Dst < −30 nT, quiet otherwise. G0 means below storm level and G1–G5 use integer Kp bands 5–9. The rough auroral edge (67 − 2.5 Kp degrees magnetic latitude) ignores local time, viewing conditions and hemisphere asymmetries. No ground current, signal loss or satellite exposure is calculated.

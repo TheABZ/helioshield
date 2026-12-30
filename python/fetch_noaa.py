@@ -72,7 +72,11 @@ def read(paths, fields, limits):
                     max_time = max(rows)
                     rows = {t: r for t, r in rows.items() if t > max_time - 86400}
                 return path, rows
-            columns = list(data[0]) if isinstance(data, list) and data and isinstance(data[0], (list, dict)) else []
+            columns = (
+                list(data[0])
+                if isinstance(data, list) and data and isinstance(data[0], (list, dict))
+                else []
+            )
             print(f"::warning::{path}: no valid records, columns {columns[:30]}")
         except (OSError, ValueError, HTTPError) as error:
             print(f"::warning::{path}: {error}")
@@ -82,7 +86,9 @@ def read(paths, fields, limits):
 def snapshot():
     mag_source, mag = read(MAG_PATHS, ["by_gsm", "bz_gsm"], [(-500, 500)] * 2)
     plasma_source, plasma = read(
-        PLASMA, ["density|proton_density", "speed|proton_speed"], [(0.000001, 1000), (1, 5000)]
+        PLASMA,
+        ["density|proton_density", "speed|proton_speed"],
+        [(0.000001, 1000), (1, 5000)],
     )
     times = sorted(mag.keys() & plasma.keys())
     if not times:
@@ -95,7 +101,13 @@ def snapshot():
         n, v = plasma[t]
         by, bz = mag[t]
         rows.append(dict(t=t, n=n, v=v, by=by, bz=bz, obs=dst.get(t, [None])[0]))
+    observed = datetime.fromtimestamp(times[-1], timezone.utc).isoformat()
     result = dict(
+        observed_at_utc=observed,
+        mag_observed_at_utc=observed,
+        plasma_observed_at_utc=observed,
+        synced_at_utc=datetime.now(timezone.utc).isoformat(timespec="seconds"),
+        is_placeholder=False,
         source="NOAA SWPC Snapshot",
         rows=integrate(rows),
         feeds=dict(
@@ -112,13 +124,26 @@ def snapshot():
     return result
 
 
-if __name__ == "__main__":
+def refresh(path):
+    """Publish only a valid matched snapshot, atomically on the same filesystem."""
     try:
         payload = snapshot()
-    except ValueError as error:
-        raise SystemExit(f"::error::{error}") from error
-    path = ROOT / "data/live_snapshot.json"
-    old = json.loads(path.read_text())
-    if not old.get("placeholder") and old["rows"][-1]["t"] > payload["rows"][-1]["t"]:
-        raise SystemExit("Rejecting older snapshot")
-    path.write_text(json.dumps(payload, allow_nan=False, indent=2) + "\n")
+        latest = payload["rows"][-1]["t"]
+        if not -300 <= datetime.now(timezone.utc).timestamp() - latest <= 5400:
+            raise ValueError("Wind observations outside freshness window")
+        if path.exists():
+            old = json.loads(path.read_text())
+            if old["rows"][-1]["t"] > latest:
+                raise ValueError("Older wind data")
+        text = json.dumps(payload, allow_nan=False, indent=2) + "\n"
+    except (ValueError, OSError, IndexError, KeyError, TypeError) as error:
+        print(f"::warning::Keeping last good snapshot: {error}")
+        return False
+    temp = path.with_suffix(".tmp")
+    temp.write_text(text)
+    temp.replace(path)
+    return True
+
+
+if __name__ == "__main__":
+    refresh(ROOT / "data/live_snapshot.json")

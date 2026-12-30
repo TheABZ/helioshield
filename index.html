@@ -36,6 +36,7 @@
           <h1 id="headline">Loading…</h1>
         </div>
         <div id="source"></div>
+        <button id="copy">Copy Scenario Link</button>
         <button id="refresh">↻ &nbsp; Refresh Live</button>
       </section>
       <div id="notice" role="status"></div>
@@ -75,6 +76,15 @@
       <div class="layout">
         <article>
           <h2>Magnetopause <small>GSM · XY / Rᴇ</small></h2>
+          <div class="overlays">
+            <label
+              ><input type="checkbox" id="he" checked /> He²⁺ +20% band</label
+            >
+            <label id="ghostControl"
+              ><input type="checkbox" id="ghost" /> Gannon 2024 peak
+              ghost</label
+            >
+          </div>
           <canvas
             id="map"
             aria-label="Earth and modeled magnetopause, Sun to right"
@@ -82,6 +92,33 @@
           <div id="legend">
             <span>Active Shue</span><span>Quiet</span><span>GEO</span
             ><span>Inside GEO</span>
+          </div>
+          <div class="science">
+            <div id="bandNote">
+              <output id="shift"></output>
+              <p>
+                Representative 5% He²⁺ assumption — not live alpha-particle
+                telemetry.
+              </p>
+            </div>
+            <div id="peakNote" hidden>
+              <output id="peak"></output>
+              <p>
+                Parametric benchmark peak, not raw archived DSCOVR telemetry.
+              </p>
+            </div>
+            <h3>Change from quiet conditions <small>Δr₀ / Rᴇ</small></h3>
+            <div id="split">
+              <span id="ram"></span><span id="erosion"></span>
+            </div>
+            <div class="numbers">
+              <span id="dp"></span><span id="db"></span><b id="net"></b>
+            </div>
+            <p>
+              Negative values indicate inward motion. Sequential decomposition
+              applies ram pressure at Bz = 0 nT, then active Bz. Because Shue’s
+              r₀ is multiplicative, applying Bz first shifts the split slightly.
+            </p>
           </div>
           <p>
             Axisymmetric, un-aberrated GSM equilibrium. The real boundary

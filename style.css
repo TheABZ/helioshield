@@ -380,3 +380,95 @@ footer {
     padding: 16px 0;
   }
 }
+#status {
+  flex-wrap: wrap;
+}
+#source.alert {
+  color: var(--accent);
+  font-weight: bold;
+}
+.overlays,
+.numbers,
+.science h3 {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.overlays,
+.science {
+  padding: 12px 20px;
+  font-size: 14px;
+}
+.overlays {
+  border-bottom: 1px solid var(--line);
+}
+.science {
+  margin-top: 14px;
+  border-block: 1px solid var(--line);
+}
+.science p {
+  padding: 5px 0;
+}
+.science h3 {
+  margin: 12px 0 6px;
+}
+#peak {
+  color: #715867;
+}
+#peak:before {
+  content: "";
+  display: inline-block;
+  width: 26px;
+  border-top: 2px dashed;
+  vertical-align: middle;
+  margin-right: 6px;
+}
+#split {
+  height: 14px;
+  background: #edf0ef;
+  position: relative;
+  margin: 10px 0;
+}
+#split:after {
+  content: "";
+  position: absolute;
+  left: 50%;
+  top: -4px;
+  bottom: -4px;
+  border-left: 1px solid var(--ink);
+}
+#split span {
+  position: absolute;
+  height: 100%;
+}
+#ram,
+#dp:before {
+  background: var(--ink);
+}
+#erosion,
+#db:before {
+  background: #618599;
+}
+#dp:before,
+#db:before {
+  content: "";
+  display: inline-block;
+  width: 9px;
+  height: 9px;
+  margin-right: 5px;
+}
+.numbers {
+  font: 13px var(--mono);
+}
+@media (max-width: 540px) {
+  #copy,
+  #refresh {
+    padding: 9px;
+    font-size: 13px;
+  }
+  #source {
+    font-size: 12px;
+  }
+}

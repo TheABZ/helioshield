@@ -6,7 +6,7 @@ const ink = "#17242c",
 function setup(canvas) {
   const w = canvas.clientWidth,
     h = canvas.clientHeight,
-    d = devicePixelRatio;
+    d = window.devicePixelRatio || 1;
   canvas.width = w * d;
   canvas.height = h * d;
   const c = canvas.getContext("2d");
@@ -22,7 +22,7 @@ function line(c, points, color, width = 1, dash = []) {
   c.setLineDash(dash);
   c.stroke();
 }
-export function diagram(canvas, s, zoom) {
+export function diagram(canvas, s, zoom, band, ghost) {
   const { c, w, h } = setup(canvas),
     u = Math.min(w / 36, h / 26) * zoom,
     X = w * 0.48,
@@ -85,6 +85,16 @@ export function diagram(canvas, s, zoom) {
   line(c, curve(...shue(2, 0)), gray, 1.8, [6, 5]);
   line(c, curve(s.r0 + 3.5, 0.78), "#9e8b77", 1.6, [2, 4]);
   const pts = curve(s.r0, s.alpha);
+  if (band) {
+    const high = curve(band.r_0_high, band.alpha_high);
+    c.beginPath();
+    for (const [x, y] of [...pts, ...high.slice().reverse()]) c.lineTo(x, y);
+    c.closePath();
+    c.fillStyle = "rgba(52,117,153,.23)";
+    c.fill();
+    line(c, high, blue, 1);
+  }
+  if (ghost) line(c, curve(ghost.r0, ghost.alpha), "#877685", 1.6, [4, 5]);
   line(c, pts, ink, 2.8);
   line(
     c,
