@@ -1,10 +1,15 @@
 name: NOAA half-hourly schedule
-run-name: NOAA clock · ${{ github.event_name }} · ${{ github.event.schedule || 'manual check' }}
+run-name: NOAA clock · ${{ github.event_name }} · ${{ github.event.schedule || inputs.trigger || 'manual check' }}
 on:
   schedule:
     # Three opportunities per half hour. Delayed events use the current UTC slot.
     - cron: '3,13,23,33,43,53 * * * *'
   workflow_dispatch:
+    inputs:
+      trigger:
+        type: choice
+        options: [manual, interval]
+        default: manual
 
 concurrency:
   group: noaa-clock
@@ -17,7 +22,11 @@ jobs:
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 2
+    permissions:
+      actions: read
     outputs:
+      start: ${{ steps.check.outputs.start }}
+      timer: ${{ steps.timer.outputs.enabled }}
       refresh: ${{ steps.check.outputs.refresh }}
     steps:
       - id: check
@@ -25,6 +34,7 @@ jobs:
         shell: bash
         run: |
           now=$(date -u +%s)
+          echo "start=$now" >> "$GITHUB_OUTPUT"
           slot=$((now / 1800 * 1800))
           url="https://theabz.github.io/helioshield/data/live_snapshot.json?clock=$GITHUB_RUN_ID"
           refresh=true
@@ -40,6 +50,19 @@ jobs:
           echo "refresh=$refresh" >> "$GITHUB_OUTPUT"
           echo "UTC slot $(date -u -d "@$slot" -Iminutes), refresh required: $refresh" >> "$GITHUB_STEP_SUMMARY"
 
+      - id: timer
+        name: Check interval protection
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if gh api "repos/$GITHUB_REPOSITORY/environments" --paginate |
+            jq -es 'any(.[].environments[]; .name == "noaa-refresh-interval" and
+              any(.protection_rules[]?; .type == "wait_timer" and .wait_timer == 29))' >/dev/null; then
+            echo "enabled=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::warning::29-minute environment timer unavailable. Only the cron backup is active."
+          fi
+
   refresh:
     needs: due
     if: needs.due.outputs.refresh == 'true'
@@ -48,3 +71,29 @@ jobs:
       pages: write
       id-token: write
     uses: ./.github/workflows/update_space_weather.yml
+
+  next:
+    # Parallel with refresh so failures do not stop the next check.
+    needs: due
+    if: needs.due.outputs.timer == 'true' && github.run_attempt == 1
+    environment: noaa-refresh-interval
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    permissions:
+      actions: write
+    steps:
+      - name: Dispatch one successor after a verified wait
+        env:
+          GH_TOKEN: ${{ github.token }}
+          START: ${{ needs.due.outputs.start }}
+        run: |
+          [[ "$START" =~ ^[0-9]+$ ]] || exit 1
+          elapsed=$(( $(date -u +%s) - START ))
+          if (( elapsed < 1740 )); then
+            echo "::error::Environment wait was bypassed. Stopping the interval chain."
+            exit 1
+          fi
+          # GitHub holds the job without a runner for 29 minutes. Align the remainder.
+          if (( elapsed < 1800 )); then sleep "$((1800 - elapsed))"; fi
+          gh api --method POST "repos/$GITHUB_REPOSITORY/actions/workflows/noaa_clock.yml/dispatches" \
+            -f ref=main -f 'inputs[trigger]=interval'

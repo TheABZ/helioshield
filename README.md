@@ -32,7 +32,15 @@ Open http://localhost:8000/ over HTTP. ES modules and JSON fetches require an HT
 
 For new deployments, in **Settings → Pages → Build and deployment**, open **Source** and choose **GitHub Actions**. The Pages workflow publishes on main pushes, manual runs and scheduled updates (one target per UTC half hour, subject to GitHub scheduling delays or dropped runs). If the initial push predates activation, rerun its deploy job or wait for a successful refresh. Allow Actions to write repository contents for snapshot commits and deploy to github-pages. The workflow stages only the snapshot for Git and publishes only HTML, CSS, JS and data. Failed requests for required inputs leave the previous site intact.
 
-[NOAA half-hourly schedule](https://github.com/TheABZ/helioshield/actions/workflows/noaa_clock.yml) checks the public snapshot at minutes 03, 13, 23, 33, 43 and 53 UTC. A fresh snapshot synced since the start of the current UTC half hour skips the refresh. Missing, malformed or stale data trigger the same refresh, tests and public verification as a push. **Run workflow** on the clock tests the same decision manually. A skipped refresh means the clock found current data. To audit timing, compare consecutive schedule events, their wind UTC summaries and the published snapshot. GitHub cron is best effort.
+### GitHub-only interval timer
+
+The [NOAA clock](https://github.com/TheABZ/helioshield/actions/workflows/noaa_clock.yml) checks the public snapshot. If it already has a fresh observation and a sync in the current UTC half hour, the refresh is skipped. Otherwise the clock calls the same refresh, tests and public verification as a push.
+
+1. In **Settings → Environments**, create a dedicated environment named `noaa-refresh-interval`. Enable its **Wait timer** for **29 minutes**, save it, and leave required reviewers and secrets unset. Leave the separate `github-pages` environment unchanged.
+2. Start **NOAA half-hourly schedule → Run workflow** on `main` once. In parallel with the refresh, GitHub holds the next job for 29 minutes without allocating a runner. After verifying elapsed time, the job waits up to 60 more seconds and requests one successor with the built-in Actions token. Successors appear as `workflow_dispatch` runs labeled `interval`. Queue delays can extend the 30-minute target.
+3. Check the **refresh / deploy** job and compare consecutive published `observed_at_utc` and `synced_at_utc` values. A waiting **next** job is normal. To stop the chain, disable the clock workflow and cancel any waiting runs.
+
+The shared clock concurrency group serializes runs. Missing or bypassed timer protection stops successor dispatch. GitHub cron at minutes 03, 13, 23, 33, 43 and 53 UTC provides best-effort recovery if a dispatch fails. Cron alone can leave multi-hour gaps.
 
 ## Reading the workbench
 
