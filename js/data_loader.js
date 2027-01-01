@@ -1,6 +1,9 @@
 import { pressure } from "./physics.js";
 const valid = (x, limit) => Number.isFinite(x) && Math.abs(x) <= limit;
-const utc = (s) => Date.parse(s.replace(" ", "T").replace(/Z?$/, "Z")) / 1000;
+const utc = (s) => {
+  const iso = s.trim().replace(" ", "T");
+  return Date.parse(/(?:Z|[+-]\d\d:\d\d)$/i.test(iso) ? iso : iso + "Z") / 1000;
+};
 async function get(url) {
   const response = await fetch(url, {
     signal: AbortSignal.timeout(8000),
@@ -68,11 +71,79 @@ function numeric(x) {
     ? Number(x)
     : NaN;
 }
+const feeds = {
+  mag: "json/rtsw/rtsw_mag_1m",
+  plasma: "json/rtsw/rtsw_wind_1m",
+  kp: "json/planetary_k_index_1m",
+};
+
+function samples(data, keys, now) {
+  const result = new Map();
+  if (!Array.isArray(data)) return result;
+  for (const row of data) {
+    if (
+      !row ||
+      [false, "false", "False", 0, "0"].includes(row.active) ||
+      typeof row.time_tag !== "string"
+    )
+      continue;
+    const t = Math.floor(utc(row.time_tag) / 60) * 60;
+    if (!(t > now - 86400 && t <= now + 300)) continue;
+    const values = keys.map((names) =>
+      numeric(names.map((key) => row[key]).find((value) => value != null)),
+    );
+    if (values.every(Number.isFinite)) result.set(t, values);
+  }
+  return result;
+}
+
+export function pairedWind(mag, plasma, now = Date.now() / 1000) {
+  const field = samples(mag, [["by_gsm"], ["bz_gsm"]], now);
+  const wind = samples(
+    plasma,
+    [
+      ["proton_density", "density"],
+      ["proton_speed", "speed"],
+    ],
+    now,
+  );
+  const rows = [];
+  for (const [t, [n, v]] of wind) {
+    if (!field.has(t)) continue;
+    const [by, bz] = field.get(t);
+    rows.push({ t, n, v, by, bz });
+  }
+  return validate({ rows: rows.sort((a, b) => a.t - b.t) })?.rows ?? [];
+}
+
+// Preserve the pipeline sync time and Dst observations separately from live wind.
+export function applyWind(base, wind) {
+  const t = wind.at(-1)?.t;
+  if (!t || t < base.rows.at(-1).t) return base;
+  const combined = new Map(
+    base.rows.filter((r) => r.t > t - 86400).map((r) => [r.t, r]),
+  );
+  for (const r of wind)
+    combined.set(r.t, { ...r, obs: combined.get(r.t)?.obs ?? null });
+  const observed = new Date(t * 1000).toISOString();
+  return {
+    ...base,
+    placeholder: false,
+    is_placeholder: false,
+    directWind: true,
+    observed_at_utc: observed,
+    mag_observed_at_utc: observed,
+    plasma_observed_at_utc: observed,
+    feeds: { ...base.feeds, mag: feeds.mag, plasma: feeds.plasma },
+    rows: [...combined.values()].sort((a, b) => a.t - b.t),
+  };
+}
+
 export async function poll() {
   const root = "https://services.swpc.noaa.gov/";
-  const [snapshot, kp] = await Promise.allSettled([
+  const [snapshot, kp, mag, plasma] = await Promise.allSettled([
     get("./data/live_snapshot.json"),
-    get(root + "json/planetary_k_index_1m.json"),
+    ...["kp", "mag", "plasma"].map((k) => get(root + feeds[k] + ".json")),
   ]);
   let index;
   if (Array.isArray(kp.value))
@@ -82,7 +153,11 @@ export async function poll() {
       if (t > (index?.t ?? 0) && valid(value, 9) && value >= 0)
         index = { value, t };
     }
-  return { snapshot: validate(snapshot.value), index };
+  return {
+    snapshot: validate(snapshot.value),
+    index,
+    wind: pairedWind(mag.value, plasma.value),
+  };
 }
 
 export const modes = ["live", "sandbox", "gannon"];

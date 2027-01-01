@@ -97,3 +97,7 @@ jobs:
           done
           echo "::error::Public site or NOAA snapshot did not match this deployment"
           exit 1
+      - name: Check browser feed compatibility
+        if: github.event_name == 'push'
+        continue-on-error: true
+        run: node tests/check_live.mjs

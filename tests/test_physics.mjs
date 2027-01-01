@@ -3,7 +3,13 @@ import test from "node:test";
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import * as m from "../js/physics.js";
-import { replay, poll, refreshDelay } from "../js/data_loader.js";
+import {
+  replay,
+  poll,
+  refreshDelay,
+  pairedWind,
+  applyWind,
+} from "../js/data_loader.js";
 const near = (x, y, tol = 1e-6) =>
   assert.ok(Math.abs(x - y) < tol, x + " vs " + y);
 test("quiet", () => near(m.shue(2, 0)[0], 10.25, 0.02));
@@ -229,4 +235,49 @@ test("avoid concurrent and inactive refreshes", () => {
   assert.equal(refreshDelay(null, 0, false, true, false), null);
   assert.equal(refreshDelay(null, 0, true, false, false), null);
   assert.equal(refreshDelay(null, 0, true, true, true), null);
+});
+
+test("active NOAA wind matches by UTC minute and retains observed Dst", () => {
+  const time_tag = "2027-01-01T01:03:00Z";
+  const t = Date.parse(time_tag) / 1000;
+  const magnetic = { time_tag, by_gsm: "1", bz_gsm: 0 };
+  const plasma = {
+    time_tag: "2027-01-01T01:03:40+00:00",
+    proton_density: "5",
+    proton_speed: 450,
+  };
+  const wind = pairedWind(
+    [magnetic, null, { ...magnetic, active: false, bz_gsm: -9 }],
+    [plasma],
+    t,
+  );
+  assert.deepEqual(wind, [{ t, n: 5, v: 450, by: 1, bz: 0, obs: null }]);
+  const snapshot = { rows: [{ t, obs: -12 }], synced_at_utc: time_tag };
+  const next = applyWind(snapshot, wind);
+  assert.equal(next.rows[0].obs, -12);
+  assert.equal(next.synced_at_utc, time_tag);
+  assert.equal(next.directWind, true);
+  for (const invalid of [
+    { proton_density: null },
+    { proton_speed: "null" },
+    { active: false },
+    { time_tag: "2027-01-01T01:02:00Z" },
+  ]) {
+    assert.deepEqual(
+      pairedWind([magnetic], [{ ...plasma, ...invalid }], t),
+      [],
+    );
+  }
+  assert.equal(applyWind(snapshot, []), snapshot);
+  assert.equal(applyWind(snapshot, [{ t: t - 60 }]), snapshot);
+});
+test("retain snapshot on NOAA outage", async (t) => {
+  const saved = { rows: [{ t: 1, n: 5, v: 450, by: 1, bz: 0 }] };
+  t.mock.method(globalThis, "fetch", async (url) => {
+    if (url.startsWith("https:")) throw Error("offline");
+    return { ok: true, json: async () => saved };
+  });
+  const result = await poll();
+  assert.equal(result.snapshot, saved);
+  assert.deepEqual(result.wind, []);
 });

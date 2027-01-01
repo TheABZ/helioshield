@@ -13,6 +13,7 @@ import {
   bounds,
   parseView,
   refreshDelay,
+  applyWind,
 } from "./data_loader.js";
 import { diagram, chart } from "./renderer.js";
 const $ = (id) => document.getElementById(id);
@@ -91,9 +92,11 @@ function freshness() {
   const lines = [
     live.placeholder
       ? "PLACEHOLDER"
-      : (polled ? "Live Poll + " : "") +
-        "NOAA SWPC Snapshot" +
-        (stale ? " · STALE" : ""),
+      : (live.directWind
+          ? "NOAA SWPC · live wind"
+          : polled
+            ? "NOAA snapshot · Kp polled"
+            : "NOAA SWPC Snapshot") + (stale ? " · STALE" : ""),
   ];
   el.classList.toggle("alert", stale || live.placeholder);
   lines.push(
@@ -420,7 +423,7 @@ async function refreshLive() {
   lastStarted = Date.now();
   $("refresh").disabled = true;
   try {
-    const { snapshot, index } = await poll();
+    const { snapshot, index, wind } = await poll();
     const updated =
       snapshot &&
       !snapshot.placeholder &&
@@ -433,6 +436,9 @@ async function refreshLive() {
       live = snapshot;
       polled = false;
     }
+    const merged = applyWind(live, wind);
+    const direct = merged !== live;
+    live = merged;
     const received = index && index.t >= (live.kp?.t ?? 0);
     if (received) {
       live.kp = index;
@@ -440,9 +446,11 @@ async function refreshLive() {
     }
     message =
       (received ? "Kp received. " : "No newer Kp. ") +
-      (updated
-        ? "Wind snapshot updated."
-        : "No newer wind snapshot. Retained current inputs.");
+      (direct
+        ? "Matched NOAA wind received."
+        : updated
+          ? "Wind snapshot updated."
+          : "No newer wind snapshot. Retained current inputs.");
   } catch {
     message = "Poll failed. Retaining previous inputs.";
   } finally {
