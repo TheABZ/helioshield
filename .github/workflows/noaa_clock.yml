@@ -8,7 +8,7 @@ on:
     inputs:
       trigger:
         type: choice
-        options: [manual, interval]
+        options: [manual, interval, setup]
         default: manual
 
 concurrency:
@@ -18,8 +18,17 @@ concurrency:
 permissions: {}
 
 jobs:
+  # Referencing an environment creates it on first use. This job has no
+  # repository permissions and never dispatches or publishes anything.
+  setup:
+    if: github.ref == 'refs/heads/main' && inputs.trigger == 'setup'
+    runs-on: ubuntu-latest
+    environment: noaa-refresh-interval
+    steps:
+      - run: echo 'Configure the 29-minute protection rule in repository settings.'
+
   due:
-    if: github.ref == 'refs/heads/main'
+    if: github.ref == 'refs/heads/main' && inputs.trigger != 'setup'
     runs-on: ubuntu-latest
     timeout-minutes: 2
     permissions:
