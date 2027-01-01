@@ -3,7 +3,7 @@ import test from "node:test";
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import * as m from "../js/physics.js";
-import { replay, poll } from "../js/data_loader.js";
+import { replay, poll, refreshDelay } from "../js/data_loader.js";
 const near = (x, y, tol = 1e-6) =>
   assert.ok(Math.abs(x - y) < tol, x + " vs " + y);
 test("quiet", () => near(m.shue(2, 0)[0], 10.25, 0.02));
@@ -214,4 +214,19 @@ test("finite inputs and sign", () => {
   assert.throws(() => m.radius(10, 0.5, Math.PI));
   assert.equal(m.model(5, 400, 5, 0).ey, 0);
   assert.equal(m.model(5, 400, -5, 0).ey, 2);
+});
+
+test("Live Monitor refresh interval and catch-up", () => {
+  const delay = (start, now) => refreshDelay(start, now, true, true, false);
+  assert.equal(delay(null, 0), 0);
+  assert.equal(delay(0, 8000), 1792000);
+  assert.equal(delay(0, 1799999), 1);
+  assert.equal(delay(0, 1800000), 0);
+  assert.equal(delay(0, 7200000), 0);
+  assert.equal(delay(60000, 0), 0);
+});
+test("avoid concurrent and inactive refreshes", () => {
+  assert.equal(refreshDelay(null, 0, false, true, false), null);
+  assert.equal(refreshDelay(null, 0, true, false, false), null);
+  assert.equal(refreshDelay(null, 0, true, true, true), null);
 });

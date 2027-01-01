@@ -5,7 +5,15 @@ import {
   shue_helium_band,
   compute_compression_attribution,
 } from "./physics.js";
-import { load, poll, replay, modes, bounds, parseView } from "./data_loader.js";
+import {
+  load,
+  poll,
+  replay,
+  modes,
+  bounds,
+  parseView,
+  refreshDelay,
+} from "./data_loader.js";
 import { diagram, chart } from "./renderer.js";
 const $ = (id) => document.getElementById(id);
 const stamp = (t) =>
@@ -102,6 +110,7 @@ function freshness() {
     lines.push("IMF · " + format(mag), "Plasma · " + format(plasma));
   lines.push("Pipeline sync · " + format(live.synced_at_utc));
   if (pollTime) lines.push("Browser poll · " + stamp(pollTime));
+  lines.push("Auto-refresh · every 30 min while visible");
   el.textContent = lines.join("\n");
 }
 const signed = (x) => (x > 0 ? "+" : "") + x.toFixed(2);
@@ -200,6 +209,7 @@ function select(i) {
   $("controls").hidden = i !== 1;
   $("timeline").hidden = i !== 2;
   render();
+  checkLive();
 }
 function impact(kp) {
   const active = kp >= 5,
@@ -388,7 +398,26 @@ function render() {
       : "No overlapping reference values");
   draw();
 }
-$("refresh").onclick = async () => {
+let lastStarted = null,
+  checkTimer;
+
+function checkLive() {
+  clearTimeout(checkTimer);
+  const remaining = refreshDelay(
+    lastStarted,
+    Date.now(),
+    !document.hidden,
+    mode === 0,
+    $("refresh").disabled,
+  );
+  if (remaining === null) return;
+  if (remaining <= 0) refreshLive();
+  else checkTimer = setTimeout(checkLive, remaining);
+}
+
+async function refreshLive() {
+  if ($("refresh").disabled) return;
+  lastStarted = Date.now();
   $("refresh").disabled = true;
   try {
     const { snapshot, index } = await poll();
@@ -419,9 +448,11 @@ $("refresh").onclick = async () => {
   } finally {
     pollTime = Date.now() / 1000;
     $("refresh").disabled = false;
-    render();
+    if (mode === 0) render();
+    checkLive();
   }
-};
+}
+$("refresh").onclick = refreshLive;
 $("play").onclick = () => {
   if (timer) return stop();
   if ($("scrub").value === $("scrub").max) $("scrub").value = 0;
@@ -532,6 +563,12 @@ tabs[0].disabled = !live;
 const requested = modes.indexOf(initial.mode);
 select(!tabs[requested].disabled ? requested : live ? 0 : profile ? 2 : 1);
 setInterval(freshness, 60000);
+document.addEventListener("visibilitychange", checkLive);
+window.addEventListener("pageshow", checkLive);
+window.addEventListener("online", () => {
+  lastStarted = null;
+  checkLive();
+});
 const observer = new ResizeObserver(draw);
 for (const id of ["map", "wind", "history"]) observer.observe($(id));
 

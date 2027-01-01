@@ -110,3 +110,11 @@ export function parseView(search) {
   }
   return view;
 }
+
+// Calculate from the last start so network latency does not accumulate.
+export function refreshDelay(lastStarted, now, visible, monitoring, busy) {
+  if (!visible || !monitoring || busy) return null;
+  const period = 30 * 60 * 1000;
+  if (lastStarted === null || now < lastStarted) return 0;
+  return Math.max(0, period - (now - lastStarted));
+}

@@ -25,14 +25,6 @@ jobs:
       - uses: actions/setup-node@v6
         with:
           node-version: '24'
-      - name: Inspect SWPC browser compatibility
-        continue-on-error: true
-        run: |
-          for feed in rtsw_mag_1m rtsw_wind_1m; do
-            curl -fsSL --compressed --max-time 30 -H 'Origin: https://theabz.github.io' -D headers "https://services.swpc.noaa.gov/json/rtsw/$feed.json" -o wind.json
-            origin=$(awk 'tolower($1)=="access-control-allow-origin:" {print $2}' headers | tr -d '\r')
-            echo "::notice::$feed CORS origin=$origin rows=$(jq length wind.json) schema=$(jq -c '.[0]|keys' wind.json)"
-          done
       - name: Refresh NOAA snapshot
         run: python -B python/fetch_noaa.py
       - name: Check NOAA wind freshness
